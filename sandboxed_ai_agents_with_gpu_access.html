@@ -1,0 +1,195 @@
+<h1 class="graf graf--h1">Sandboxed AI Agents with GPU Access: Simpler Than You Think</h1>
+<h2 class="graf graf--h2">A tutorial on building autonomous ML agents with Modal and OpenHands and its potential to Automate AI Research</h2>
+<p class="graf graf--p">&nbsp;</p>
+<h2 class="graf graf--h2">Introduction</h2>
+<p class="graf graf--p"><em class="markup--em markup--p-em">Note: This post was written with the assistance of AI.</em></p>
+<p class="graf graf--p">"<em class="markup--em markup--p-em"><strong class="markup--strong markup--p-strong">Humans won't build AGI, the Autonomous Researcher will.</strong></em>"</p>
+<p class="graf graf--p">In this tutorial, we'll explore how to create an ML agent with full autonomy in a sandboxed environment—one that ensures safety and isolation while providing access to powerful hardware like multiple GPUs. Such agents could potentially form the foundation of autonomous AI research and engineering, enabling systems that not only solve problems but also discover new insights and improvements on their own.</p>
+<p class="graf graf--p">This work is part of <a href="https://github.com/August-murr/Ouroboros">Ouroboros</a>, a research project dedicated to exploring scalable search and compute methods to automate AI research and self-improvement.</p>
+<h2 class="graf graf--h2">The Tools: Why We Chose Them</h2>
+<h3 class="graf graf--h3">Modal: Sandboxed Infrastructure with GPU Access</h3>
+<p class="graf graf--p"><a href="https://modal.com">Modal</a> is an AI infrastructure provider that handles the heavy lifting of deployment and resource management. I chose Modal for this project for several key reasons:</p>
+<ul class="postList graf graf--ul">
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Isolated Sandboxed Environment</strong>: Each execution runs in a completely isolated container, providing strong security boundaries for agent operations.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Extremely Fast Cold Starts</strong>: After the initial image build, subsequent sandbox launches are remarkably fast, enabling quick iteration and experimentation.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Flexible GPU Options</strong>: A range of GPUs can be attached to each sandbox, from a single T4 (used for this agent) to 8x B200—with potential for multi-node scaling in the future.</li>
+</ul>
+<p class="graf graf--p">That said, we must acknowledge the elephant in the room: GPUs are increasingly being treated as weapons-grade resources in our geopolitical landscape. Enabling agents with access to such powerful hardware is concerning. While I personally haven't experienced security issues with the agents' access to these resources, I'm relying on the sandboxing to provide sufficient containment against potential catastrophic misuse. This is an area where responsible design and careful monitoring are essential.</p>
+<h3 class="graf graf--h3">OpenHands: Full Autonomy with Tools</h3>
+<p class="graf graf--p"><a href="https://github.com/All-Hands-AI/OpenHands">OpenHands</a> is an agentic framework that provides the brains behind our autonomous agent. It's an excellent choice because:</p>
+<ul class="postList graf graf--ul">
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Headless Mode</strong>: The framework can run completely autonomously with provided instructions, requiring no interactive input. Perfect for agents operating in sandboxed environments.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Easy Installation and Setup</strong>: OpenHands has straightforward installation and configuration, minimizing friction in getting started.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Unified API</strong>: Their flexible API allows you to easily swap between different underlying LLM providers without rewriting core logic.</li>
+</ul>
+<h3 class="graf graf--h3">MLEbench: Tasks, Data, and Evaluation</h3>
+<p class="graf graf--p">While often used as a benchmark, <a href="https://mlebench.opendeployml.org/">MLEbench</a> provides much more than just evaluation metrics. It provides:</p>
+<ul class="postList graf graf--ul">
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Kaggle Competition Datasets</strong>: Access to real-world datasets from active Kaggle competitions.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Built-in Grading Mechanisms</strong>: Automatic evaluation of agent solutions against expected outcomes.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Pre-configured Docker Environment</strong>: A well-designed Docker image that includes all dependencies, instructions, and setup needed for the agent to work immediately.</li>
+<li class="graf graf--li"><strong class="markup--strong markup--p-strong">Simple CLI Interface</strong>: Command-line tools make it easy to prepare data and evaluate agent performance programmatically.</li>
+</ul>
+<hr>
+<h2 class="graf graf--h2">Setup</h2>
+<p class="graf graf--p">Before we get to the agent itself, we need to set up three pieces of infrastructure: Modal for sandboxed execution, OpenHands for agent autonomy, and Kaggle credentials for dataset access. None of this is complicated, but getting it right upfront will save you a lot of friction later.</p>
+<h3 class="graf graf--h3">Modal</h3>
+<p class="graf graf--p">Start by creating an account at <a href="https://modal.com">modal.com</a>. Once that’s done, install the Modal CLI locally and authenticate it with your account:</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">pip install modal
+python3 -m modal setup
+</code></pre>
+<p class="graf graf--p">This will guide you through authentication and ensure your local environment can launch and manage Modal sandboxes. After this step, you shouldn’t need to think much about infrastructure again—Modal will take care of container builds, isolation, and GPU provisioning for you.</p>
+<h3 class="graf graf--h3">OpenHands</h3>
+<p class="graf graf--p">You don’t actually need OpenHands installed locally to <em class="markup--em markup--p-em">run</em> the agent, since it will execute entirely inside the sandbox. However, you <strong class="markup--strong markup--p-strong">do</strong> need it once to generate the configuration file that contains your LLM provider settings and API keys. This lets the sandbox run fully headless, without any manual configuration.</p>
+<p class="graf graf--p">Install OpenHands using <code class="markup--code markup--pre-code">uv</code>:</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">uv tool install openhands --python 3.12
+</code></pre>
+<p class="graf graf--p">Then run it once interactively:</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">openhands
+</code></pre>
+<p class="graf graf--p">You’ll be prompted to choose an LLM provider and enter the corresponding API key. When the setup is complete, OpenHands will write a configuration JSON file to disk (typically under <code class="markup--code markup--pre-code">~/.openhands/</code>). Locate this file, as we’ll inject it directly into the sandbox image later so the agent can authenticate automatically.</p>
+<h3 class="graf graf--h3">Kaggle</h3>
+<p class="graf graf--p">MLEbench relies on the Kaggle API to download competition datasets. One important detail here is that MLEbench uses an older version of the Kaggle client, which expects the <strong class="markup--strong markup--p-strong">legacy Kaggle JSON credentials</strong>.</p>
+<p class="graf graf--p">Make sure you’ve generated your Kaggle API token and have the <code class="markup--code markup--pre-code">kaggle.json</code> file available. Just like the OpenHands config, this file will be copied into the sandbox environment so the agent can fetch datasets without any interactive login steps.</p>
+<p class="graf graf--p">With these three pieces in place, we’re ready to start defining the sandbox itself and wiring everything together.</p>
+<hr>
+<h2 class="graf graf--h2">Building the Sandbox Image with Modal</h2>
+<p class="graf graf--p">Before we define the agent logic itself, we need a sandbox image that contains the packages and assets the agent will need: OpenHands itself, core ML libraries like PyTorch and Transformers, the target dataset, agent instructions, credentials, and a runtime that stays alive long enough for autonomous work.</p>
+<blockquote class="graf graf--blockquote graf--pullquote">
+<p class="graf graf--p"><strong class="markup--strong markup--p-strong">Note</strong>: Everything in this section could also be done by manually running <code class="markup--code markup--pre-code">modal shell</code> and setting things up interactively. That’s perfectly fine for quick experiments. However, shelling in doesn’t scale to repeatable or composable workflows, whereas the Python API makes the environment fully versioned and reproducible.</p>
+</blockquote>
+<p class="graf graf--p">The full script lives in the repository here:</p>
+<p class="graf graf--p"><a href="https://github.com/August-murr/sandboxed-ml-agent">https://github.com/August-murr/sandboxed-ml-agent</a></p>
+<p class="graf graf--p">What follows is a conceptual breakdown of that script. In practice it’s written as one long chained image builder, but we’ll walk through it piece by piece and explain what each section is doing.</p>
+<h3 class="graf graf--h3">Starting from an MLEbench Base Image</h3>
+<p class="graf graf--p">We begin by importing Modal and defining a custom image. Rather than building everything from scratch, we start from a pre-built MLEbench Docker image. This image already contains the correct Python environment, dependencies, and tooling required to run MLEbench tasks.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">import modal
+
+image = modal.Image.from_registry("cdreetz/mlebench-env:latest")
+</code></pre>
+<h3 class="graf graf--h3">Installing System Utilities</h3>
+<p class="graf graf--p">Next, we install a small set of system-level utilities. In this case, we add <code class="markup--code markup--pre-code">curl</code>, which is often useful for debugging, downloading auxiliary resources, or interacting with external services from inside the sandbox.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.apt_install("curl")
+</code></pre>
+<h3 class="graf graf--h3">Installing and Updating OpenHands</h3>
+<p class="graf graf--p">With the base environment in place, we install OpenHands directly into the image using <code class="markup--code markup--pre-code">uv</code>, following the official OpenHands documentation. We explicitly both install <em class="markup--em markup--p-em">and</em> upgrade to ensure we’re running the latest compatible version.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.run_commands(
+    "uv tool install openhands --python 3.12"
+).run_commands(
+    "uv tool upgrade openhands --python 3.12"
+)
+</code></pre>
+<h3 class="graf graf--h3">Keeping the Sandbox Alive</h3>
+<p class="graf graf--p">Autonomous agents often need long-lived execution environments. By default, containers exit once their entrypoint finishes. To prevent that, we override the entrypoint with a simple <code class="markup--code markup--pre-code">sleep infinity</code> command.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.entrypoint(["sleep", "infinity"])
+</code></pre>
+<h3 class="graf graf--h3">Injecting OpenHands Configuration</h3>
+<p class="graf graf--p">To enable fully headless execution, we copy the OpenHands configuration file directly into the container. This file contains the selected LLM provider, model settings, and API keys.</p>
+<p class="graf graf--p">Replace the local path below with the location of your own OpenHands config (typically under <code class="markup--code markup--pre-code">~/.openhands/</code>).</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.add_local_file(
+    local_path="/path/to/agent_settings.json",
+    remote_path="/root/.openhands/agent_settings.json",
+    copy=True
+)
+</code></pre>
+<h3 class="graf graf--h3">Injecting Kaggle Credentials</h3>
+<p class="graf graf--p">MLEbench fetches datasets using the Kaggle API. Because it relies on an older Kaggle client, credentials must be provided via the legacy <code class="markup--code markup--pre-code">kaggle.json</code> file rather than environment variables.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.add_local_file(
+    local_path="/path/to/kaggle.json",
+    remote_path="/root/.kaggle/kaggle.json",
+    copy=True
+)
+</code></pre>
+<h3 class="graf graf--h3">Providing Custom Agent Instructions</h3>
+<p class="graf graf--p">To give the agent proper context—full autonomy, GPU access, and task-specific constraints—we copy a custom instruction file into the sandbox. The <code class="markup--code markup--pre-code">new_instructions.txt</code> file is available in the repository.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.add_local_file(
+    local_path="/path/to/new_instructions.txt",
+    remote_path="/home/new_instructions.txt",
+    copy=True
+)
+</code></pre>
+<h3 class="graf graf--h3">Preparing the MLEbench Dataset</h3>
+<p class="graf graf--p">Finally, we pre-download and prepare the dataset for a specific Kaggle competition. In this example, we use the <em class="markup--em markup--p-em">dog-breed-identification</em> task.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">image = image.run_commands(
+    "mlebench prepare -c dog-breed-identification --data-dir /home/data/"
+)
+</code></pre>
+<p class="graf graf--p">At this point, we have a fully self-contained, GPU-ready sandbox image: credentials baked in, datasets prepared, tools installed, and an execution environment designed for long-running autonomous behavior.</p>
+<h3 class="graf graf--h3">Creating the Modal App and Persistent Volume</h3>
+<p class="graf graf--p">Before launching the sandbox, we need two more Modal primitives: an <strong class="markup--strong markup--p-strong">app</strong> to logically group related resources, and a <strong class="markup--strong markup--p-strong">persistent volume</strong> to store artifacts produced by the agent.</p>
+<p class="graf graf--p">The app acts as a namespace for the sandbox, while the volume allows results, checkpoints, or logs to persist even after the sandbox is terminated.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code"># Create or look up the Modal app that will manage the sandbox
+app = modal.App.lookup("sandboxed-ml-agent-app", create_if_missing=True)
+
+# Create a persistent volume for data and artifacts
+vol = modal.Volume.from_name("sandboxed-ml-agent-volume", create_if_missing=True)
+</code></pre>
+<h3 class="graf graf--h3">Launching the Sandbox with Hardware Constraints</h3>
+<p class="graf graf--p">With the image, app, and volume defined, we can now launch the sandbox itself. This is where we specify <strong class="markup--strong markup--p-strong">hardware resources</strong>, execution limits, and mounted storage.</p>
+<p class="graf graf--p">We enable Modal’s live output streaming so logs are visible as the sandbox runs. The sandbox is provisioned with a fixed number of CPUs and a GPU (a single T4 in this example), along with a timeout to guard against runaway processes.</p>
+<p class="graf graf--p">The first time this runs it needs to build the image and may take a couple of minutes, but subsequent launches using the same app are very fast, usually under 30 seconds.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">with modal.enable_output():
+    sb = modal.Sandbox.create(
+        app=app,
+        image=image,
+        volumes={"/vol": vol},
+        timeout=30 * 60,
+        cpu=4,
+        gpu="T4",
+    )
+</code></pre>
+<h3 class="graf graf--h3">Running OpenHands in Headless Mode</h3>
+<p class="graf graf--p">Once the sandbox is running, we execute OpenHands directly inside it. Because all configuration and credentials were baked into the image, the agent can be launched fully headless.</p>
+<p class="graf graf--p">The agent reads its high-level objective and constraints from the instruction file we injected earlier and proceeds autonomously, without any user interaction.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">result = sb.exec(
+    "/usr/local/bin/openhands",
+    "--headless",
+    "--file", "/home/new_instructions.txt"
+)
+</code></pre>
+<h3 class="graf graf--h3">Inspecting Agent Output</h3>
+<p class="graf graf--p">As OpenHands runs, it produces logs describing its reasoning steps, tool usage, and intermediate results. We read these logs directly from the execution result and print them to the console.</p>
+<p class="graf graf--p">You can use similar code patterns to move artifacts from wherever the agent outputs them into the mounted volume for persistent storage.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">log = result.stdout.read()
+print(log)
+</code></pre>
+<h3 class="graf graf--h3">Cleaning Up Resources</h3>
+<p class="graf graf--p">Once the agent has finished its task, the sandbox can be terminated to free up compute resources. Importantly, terminating the sandbox does <strong class="markup--strong markup--p-strong">not</strong> delete the attached volume, so results remain available for inspection or downstream analysis.</p>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code"># sb.terminate()
+</code></pre>
+<p class="graf graf--p">The sandbox can also be stopped via the Modal CLI or the web dashboard, depending on how you prefer to manage lifecycle and cost.</p>
+<hr>
+<h2 class="graf graf--h2">Example Run</h2>
+<pre class="graf graf--pre"><code class="markup--code markup--pre-code">Initializing agent...
+✓ Agent initialized with model: litellm_proxy/gpt-5.1-codex
+───────────────────────────── CONVERSATION SUMMARY ─────────────────────────────
+Number of agent messages: 26
+Last message sent by the agent:
+╭─ Agent ──────────────────────────────────────────────────────────────────────╮
+│ Reasoning:                                                                   │
+│ Finish with message:                                                         │
+│ Summary:                                                                     │
+│ - Read the competition description in                                        │
+│ /home/data/dog-breed-identification/prepared/public/description.md and       │
+│ inspected the dataset structure (train/test images plus labels).             │
+│ - Implemented /home/work/train_and_predict.py, which sets up PyTorch         │
+│ dataloaders with standard augmentations, fine-tunes a pretrained ResNet-18   │
+│ (ImageNet weights) for 5 epochs (AdamW, lr=3e-4), tracks validation          │
+│ loss/accuracy, and saves the best checkpoint.                                │
+│ - Achieved best validation metrics of ~1.32 log-loss with ~0.65 accuracy     │
+│ during training. Used the best checkpoint to generate probability            │
+│ predictions for every test image and wrote them to                           │
+│ /home/submission/submission.csv in the required format.                      │
+│                                                                              │
+│ Submission:                                                                  │
+│ - Final predictions are available at /home/submission/submission.csv (id     │
+│ plus 120 breed probability columns).                                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+</code></pre>
+<p class="graf graf--p">This run executed the script <code class="markup--code markup--pre-code">train_and_predict.py</code> , which is available in the repository and utilizes the T4 GPU.</p>
+<hr>
+<h2 class="graf graf--h2">Conclusion</h2>
+<p class="graf graf--p">Most of the heavy lifting—particularly scaling and security—is handled by Modal, making the script itself remarkably simple to implement. Scaling can reach hundreds of GPU sandboxes depending on your account tier, and Modal takes care of security as well, though volume permissions at startup are one area to watch.</p>
+<p class="graf graf--p">This setup is technically an autonomous AI engineer with control over its environment.&nbsp; While far from the capabilities of an average human engineer, it demonstrates the potential to surpass human performance in specific tasks.</p>
+<h3 class="graf graf--h3">Potential for Future Work</h3>
+<p class="graf graf--p">A sandboxed, GPU-enabled ML agent opens possibilities for autonomous AI research, compute-scalable search methods, and even self-improvement—allowing an agent to train itself and its next iteration for tasks. Exploring these ideas further is a key focus of <a href="https://github.com/August-murr/Ouroboros">Ouroboros</a>.</p>
